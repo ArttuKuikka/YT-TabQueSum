@@ -1,0 +1,21 @@
+{
+"manifest_version": 3,
+"name": "YouTube Tab Duration Sum",
+"version": "1.0",
+"description": "Sums the video length of all open YouTube watch tabs.",
+"permissions": [
+"tabs",
+"scripting"
+],
+"host_permissions": [
+"*://*.youtube.com/*"
+],
+"action": {
+"default_title": "Sum YouTube durations",
+"default_popup": "popup.html"
+},
+"icons": {
+"48": "icons/icon-48.png",
+"128": "icons/icon-128.png"
+}
+}
