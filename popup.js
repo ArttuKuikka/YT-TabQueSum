@@ -7,8 +7,8 @@ sec = Math.round(sec);
 const h = Math.floor(sec / 3600);
 const m = Math.floor((sec % 3600) / 60);
 const s = sec % 60;
-if (h > 0) return `${h}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`;
-return `${m}m ${String(s).padStart(2,'0')}s`;
+if (h > 0) return `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+return `${m}:${String(s).padStart(2,'0')}`;
 }
 
 
@@ -22,47 +22,42 @@ resolve(tabs || []);
 
 
 // This function will be serialized and executed inside the page context.
-function extractDurationInSeconds() {
+function extractVideoProgress() {
 try {
-// Try the <video> duration property first
 const v = document.querySelector('video');
-if (v && isFinite(v.duration) && v.duration > 0) return v.duration;
+if (v && isFinite(v.duration) && v.duration > 0) {
+return { duration: v.duration, currentTime: v.currentTime };
+}
 
 
-// Try the player UI duration text like "12:34" or "1:02:03"
+// fallback: duration only from UI
 const ui = document.querySelector('.ytp-time-duration');
+const current = document.querySelector('.ytp-time-current');
+let durationSec = null;
+let currentSec = null;
+
+
 if (ui && ui.textContent) {
-const parts = ui.textContent.trim().split(':').map(p => Number(p));
+const parts = ui.textContent.trim().split(':').map(Number);
 if (parts.every(p => !Number.isNaN(p))) {
-let s = 0;
-for (let i=0;i<parts.length;i++) s = s*60 + parts[i];
-return s;
+durationSec = 0;
+for (let i = 0; i < parts.length; i++) durationSec = durationSec * 60 + parts[i];
 }
 }
 
 
-// Try meta[itemprop="duration"] which often contains ISO 8601: PT1H2M3S
-const meta = document.querySelector('meta[itemprop="duration"]');
-if (meta) {
-const c = meta.getAttribute('content') || '';
-const m = c.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-if (m) return (Number(m[1]||0)*3600 + Number(m[2]||0)*60 + Number(m[3]||0));
+if (current && current.textContent) {
+const parts = current.textContent.trim().split(':').map(Number);
+if (parts.every(p => !Number.isNaN(p))) {
+currentSec = 0;
+for (let i = 0; i < parts.length; i++) currentSec = currentSec * 60 + parts[i];
+}
 }
 
 
-// Try the JSON config (best-effort, may break if YouTube changes layout)
-try {
-const ytConfig = window.ytplayer && window.ytplayer.config;
-if (ytConfig && ytConfig.args && ytConfig.args.length_seconds) {
-const secs = Number(ytConfig.args.length_seconds);
-if (isFinite(secs)) return secs;
-}
-} catch(e){}
-
-
-return null;
+return { duration: durationSec, currentTime: currentSec };
 } catch (e) {
-return null;
+return { duration: null, currentTime: null };
 }
 }
 
@@ -84,25 +79,38 @@ return;
 
 
 let total = 0;
+let watched = 0;
 for (const tab of tabs) {
 try {
 const results = await chrome.scripting.executeScript({
 target: { tabId: tab.id },
-func: extractDurationInSeconds,
+func: extractVideoProgress,
 });
-// executeScript returns an array of results (one per frame); take first non-null
-let secs = null;
+
+
+let duration = null;
+let current = null;
 if (Array.isArray(results)) {
 for (const r of results) {
-if (r && r.result != null) { secs = r.result; break; }
+if (r && r.result) {
+duration = r.result.duration;
+current = r.result.currentTime;
+break;
 }
-} else if (results && results.result != null) {
-secs = results.result;
 }
+} else if (results && results.result) {
+duration = results.result.duration;
+current = results.result.currentTime;
+}
+
+
 const li = document.createElement('li');
-li.textContent = `${tab.title || tab.url} — ${secs ? formatSeconds(secs) : 'unknown'}`;
+li.textContent = `${tab.title || tab.url} — ${duration ? formatSeconds(duration) : 'unknown'} (watched: ${current ? formatSeconds(current) : 'unknown'})`;
 listEl.appendChild(li);
-if (secs && isFinite(secs)) total += Number(secs);
+
+
+if (duration && isFinite(duration)) total += duration;
+if (current && isFinite(current)) watched += current;
 } catch (err) {
 const li = document.createElement('li');
 li.textContent = `${tab.title || tab.url} — error`;
@@ -113,7 +121,12 @@ console.error('Error extracting from tab', tab, err);
 
 
 const totalMinutes = Math.round(total / 60);
-totalEl.textContent = `Total: ${formatSeconds(total)} (${totalMinutes} minutes)`;
+const watchedMinutes = Math.round(watched / 60);
+const remaining = total - watched;
+const remainingMinutes = Math.round(remaining / 60);
+
+
+totalEl.textContent = `Total: ${formatSeconds(total)} (${totalMinutes} minutes) | Watched: ${formatSeconds(watched)} (${watchedMinutes} minutes) | Remaining: ${formatSeconds(remaining)} (${remainingMinutes} minutes)`;
 }
 
 
